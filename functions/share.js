@@ -195,7 +195,7 @@ function formPage({ error, notice, email, label, channel, notify, mailReady, sit
     <p class="hint">留空就不提醒。同一 IP 10 分钟内只发一封，每条链接每天最多 30 封。</p>
     <label for="channel">来源渠道</label>
     <select id="channel" name="channel">${opts}</select>
-    ${siteKey ? `<div class="cf-turnstile" data-sitekey="${esc(siteKey)}" data-theme="dark" style="margin:18px 0 2px"></div>` : ""}
+    ${siteKey ? `<div class="cf-turnstile" data-sitekey="${esc(siteKey)}" data-theme="dark" data-language="zh-cn" data-size="flexible" style="margin:18px 0 2px"></div>` : ""}
     <button type="submit">生成并发送</button>
   </form>
   <p class="foot">创建后会跳到 <code>/share-view?token=…</code>，那里有二维码和打开记录。<a href="/view">回看板</a></p>`;
