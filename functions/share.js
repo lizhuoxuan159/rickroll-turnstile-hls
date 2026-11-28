@@ -1,68 +1,106 @@
 /**
- * GET  /share   发链接的表单（需要 /view 的 TOTP 会话）
+ * GET  /share   发链接的表单
  * POST /share   生成 token → 发邮件 → 跳到 /share-view?token=...
  *
- * 只有拿到 view_auth 的人能用，否则任何人都能拿这个入口刷你的 Resend 额度。
+ * 不设登录门槛，但表单过一道 Turnstile：脚本拿不到人机验证令牌，
+ * 就没法批量生成链接刷爆 Resend 额度。
  */
 
-import { isViewAuthed } from "./_lib/auth.js";
 import { sendMail, mailConfigured } from "./_lib/mail.js";
 import { CHANNELS, createShare, saveMailResult, shareUrl, buildMail, isChannel } from "./_lib/share.js";
 import { qrPng, toBase64 } from "./_lib/qr.js";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/;
+const SITEVERIFY = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
+
+/** 校验人机验证令牌。没配 secret 就放行，方便自部署先跑起来。 */
+async function turnstileOk(env, request, token) {
+  const secret = (env.TURNSTILE_SECRET || "").trim();
+  if (!secret) return true;
+  if (!token) return false;
+  try {
+    const resp = await fetch(SITEVERIFY, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        secret,
+        response: token,
+        remoteip: request.headers.get("CF-Connecting-IP") || undefined,
+      }),
+    });
+    if (!resp.ok) {
+      console.warn("[share] siteverify HTTP", resp.status);
+      return false;
+    }
+    const d = await resp.json();
+    if (!d.success) {
+      console.warn("[share] Turnstile 未通过:", d["error-codes"] || []);
+    }
+    return !!d.success;
+  } catch (err) {
+    console.error("[share] siteverify 请求失败:", err);
+    return false;
+  }
+}
 
 export async function onRequestGet(context) {
   const { request, env } = context;
   const url = new URL(request.url);
-
-  if (!(await isViewAuthed(request, env))) {
-    return redirect(`/view?next=${encodeURIComponent("/share")}`);
-  }
 
   const sent = url.searchParams.get("sent");
   return formPage({
     notice: sent === "1" ? "上一条已经发出去了。" : "",
     mailReady: mailConfigured(env),
     notify: env.NOTIFY_EMAIL || "",
+    siteKey: (env.TURNSTILE_SITE_KEY || "").trim(),
   });
 }
 
 export async function onRequestPost(context) {
   const { request, env } = context;
 
-  if (!(await isViewAuthed(request, env))) {
-    return redirect(`/view?next=${encodeURIComponent("/share")}`);
-  }
   if (!env.DB) return formPage({ error: "D1 没有绑定，无法记录分享。" });
+
+  const siteKey = (env.TURNSTILE_SITE_KEY || "").trim();
 
   let email = "";
   let label = "";
   let notify = "";
   let channel = "direct";
+  let tsToken = "";
   try {
     const form = await request.formData();
     email = String(form.get("email") || "").trim().slice(0, 120);
     label = String(form.get("label") || "").trim().slice(0, 40);
     notify = String(form.get("notify") || "").trim().slice(0, 120);
+    tsToken = String(form.get("cf-turnstile-response") || "");
     const ch = String(form.get("channel") || "direct");
     if (isChannel(ch)) channel = ch;
   } catch {
-    return formPage({ error: "表单没读到，再试一次。" });
+    return formPage({ error: "表单没读到，再试一次。", siteKey });
+  }
+
+  const keep = { email, label, channel, notify, siteKey };
+
+  if (!(await turnstileOk(env, request, tsToken))) {
+    return formPage({
+      ...keep,
+      error: "人机验证没通过，稍等一下重新验一次再提交。",
+    });
   }
 
   if (!EMAIL_RE.test(email)) {
-    return formPage({ error: "邮箱格式不对，检查一下。", email, label, channel, notify });
+    return formPage({ error: "邮箱格式不对，检查一下。", ...keep });
   }
   if (notify && !EMAIL_RE.test(notify)) {
-    return formPage({ error: "提醒邮箱格式不对，留空就不提醒。", email, label, channel, notify });
+    return formPage({ error: "提醒邮箱格式不对，留空就不提醒。", ...keep });
   }
 
   let token;
   try {
     token = await createShare(env, { email, label, channel, notifyEmail: notify });
   } catch (err) {
-    return formPage({ error: `创建失败：${err && err.message ? err.message : err}`, email, label, channel, notify });
+    return formPage({ error: `创建失败：${err && err.message ? err.message : err}`, ...keep });
   }
 
   const origin = new URL(request.url).origin;
@@ -131,7 +169,7 @@ a:hover{text-decoration:underline}
 code{background:#21262d;padding:1px 5px;border-radius:4px;font-size:12px}
 `;
 
-function formPage({ error, notice, email, label, channel, notify, mailReady }) {
+function formPage({ error, notice, email, label, channel, notify, mailReady, siteKey }) {
   const ch = isChannel(channel) ? channel : "direct";
   const opts = Object.entries(CHANNELS)
     .map(([k, v]) => `<option value="${k}"${k === ch ? " selected" : ""}>${v}</option>`)
@@ -157,6 +195,7 @@ function formPage({ error, notice, email, label, channel, notify, mailReady }) {
     <p class="hint">留空就不提醒。同一 IP 10 分钟内只发一封，每条链接每天最多 30 封。</p>
     <label for="channel">来源渠道</label>
     <select id="channel" name="channel">${opts}</select>
+    ${siteKey ? `<div class="cf-turnstile" data-sitekey="${esc(siteKey)}" data-theme="dark" style="margin:18px 0 2px"></div>` : ""}
     <button type="submit">生成并发送</button>
   </form>
   <p class="foot">创建后会跳到 <code>/share-view?token=…</code>，那里有二维码和打开记录。<a href="/view">回看板</a></p>`;
@@ -166,7 +205,18 @@ function formPage({ error, notice, email, label, channel, notify, mailReady }) {
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
 <title>发一条分享链接</title><style>${CSS}</style></head>
-<body><div class="wrap">${body}</div></body></html>`,
+<body><div class="wrap">${body}</div>
+${siteKey ? `<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+<script>
+(function(){
+  var f = document.querySelector("form");
+  f.addEventListener("submit", function(e) {
+    var t = this.querySelector('[name="cf-turnstile-response"]');
+    if (!t || !t.value) { e.preventDefault(); alert("请先完成人机验证"); }
+  });
+})();
+</script>` : ""}
+</body></html>`,
     {
       status: error ? 400 : 200,
       headers: {

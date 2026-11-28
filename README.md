@@ -62,6 +62,7 @@
 
 ### 分享与追踪 `/share`
 
+- **不需要登录**，但表单过一道 Turnstile：脚本拿不到令牌就发不了信，刷不动 Resend 额度
 - 填收件邮箱 + 称呼 + 来源渠道 → 生成 16 位十六进制 token → Resend 发信
 - 邮件正文含二维码，另附 PNG 附件（邮箱客户端默认拦外链图，附件是备援）
 - 二维码由 Worker 自己生成 PNG（`/api/qr`），不经过任何第三方服务
@@ -82,7 +83,7 @@
 | POST | `/api/hit` | 埋点：`open` / `verify` / `play` / `fail` / `beat` |
 | GET | `/api/qr` | 分享链接二维码 PNG（仅接受 16 位 hex token） |
 | GET / POST | `/view` | 看板（未登录显示 TOTP 页，POST 校验 6 位码） |
-| GET / POST | `/share` | 创建分享（需先过 `/view` 登录） |
+| GET / POST | `/share` | 创建分享（公开，提交时校验 Turnstile） |
 | GET | `/share-view` | 分享落地页 |
 
 ## 部署
@@ -130,8 +131,10 @@ cp .dev.vars.example .dev.vars   # 本地开发用
 | `SIGNING_KEY` | 通行证签名密钥，`openssl rand -hex 32` |
 | `SESSION_SECRET` | 看板会话密钥，`openssl rand -hex 32` |
 | `TOTP_SECRET` | 看板动态码密钥，Base32 |
-| `TURNSTILE_SECRET` | Turnstile 后台的 Secret Key |
+| `TURNSTILE_SECRET` | Turnstile 后台的 Secret Key，首页与 `/share` 共用 |
 | `RESEND_API_KEY` | Resend 的 `re_xxxxxxxx`（不发邮件可以不配） |
+
+`TURNSTILE_SITE_KEY` 不是密钥，直接写在 `wrangler.toml` 的 `[vars]` 里，和首页播放器共用同一个 Turnstile 组件。
 
 还要改三处硬编码成自己站点的东西：
 

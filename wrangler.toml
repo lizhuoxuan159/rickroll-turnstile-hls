@@ -36,6 +36,11 @@ MAIL_FROM = "Rickroll <share@example.com>"
 # 留空则不提醒；/share 表单里也可以逐条单独指定，表单值优先。
 NOTIFY_EMAIL = ""
 
+# /share 表单的人机验证站点密钥（公开信息，不是密钥）。留空则不渲染验证组件，也不做校验。
+# 与首页播放器共用同一个 Turnstile 组件，secret 走 TURNSTILE_SECRET。
+# 去 Cloudflare 控制台 Turnstile 页面拿 site key，形如 0x4AAAAAAA...
+TURNSTILE_SITE_KEY = ""
+
 # 播放统计数据库。先用 `npx wrangler d1 create rickroll-stats` 建库，
 # 命令会输出 database_id，填到这里。
 [[d1_databases]]
