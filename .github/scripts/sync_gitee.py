@@ -141,17 +141,14 @@ def cmd_meta():
     except Exception as e:
         die("读 GitHub 仓库信息失败：%s" % e)
 
-    payload = {}
+    # Gitee 的 PATCH /repos/{owner}/{repo} 要求 name 必填，缺了直接 400 name is missing
+    payload = {"name": REPO}
     if gh.get("description"):
         payload["description"] = gh["description"]
     if gh.get("homepage"):
         payload["homepage"] = gh["homepage"]
     if gh.get("default_branch"):
         payload["default_branch"] = gh["default_branch"]
-
-    if not payload:
-        info("GitHub 侧没有简介/主页可同步")
-        return
 
     st, d = gitee("PATCH", "/repos/%s/%s" % (own, REPO), payload)
     if st in (200, 201):
