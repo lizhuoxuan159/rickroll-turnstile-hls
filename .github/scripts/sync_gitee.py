@@ -5,6 +5,7 @@
 分工：
     ensure   —— 确认 Gitee 上有这个仓库，没有就建；把 owner 写进 $GITHUB_ENV
     （中间由 workflow 用 git push 推源码）
+    readme   —— 把 Gitee 那份 README 的仓库地址块改写成「源码在 GitHub」
     meta     —— 把 GitHub 的简介、主页、默认分支搬过去
     release  —— 把 GitHub 的 Release 逐条搬到 Gitee
 
@@ -17,8 +18,10 @@ Gitee 的 Release API 在个人版上可能直接 403，脚本按“尽力而为
 失败只记 warning，不让整个同步任务变红。
 """
 
+import base64
 import json
 import os
+import re
 import sys
 import urllib.error
 import urllib.parse
@@ -170,6 +173,65 @@ def cmd_meta():
     warn("更新仓库信息失败（HTTP %s）：%s" % (st, str(d)[:200]))
 
 
+# README 里用这对标记圈出「仓库地址」区块。GitHub 版写主仓库 + 镜像，
+# Gitee 版在同步后被改写成「本仓库是镜像，源码在 GitHub」。
+BLOCK_RE = re.compile(r"<!-- repo-links:start -->.*?<!-- repo-links:end -->", re.S)
+
+GITEE_BLOCK = """<!-- repo-links:start -->
+> **本仓库是 Gitee 镜像**，由 GitHub 自动同步，请勿在此提交改动。
+> 源代码、问题反馈与最新版本都在主仓库：
+> [github.com/lizhuoxuan159/rickroll-turnstile-hls](https://github.com/lizhuoxuan159/rickroll-turnstile-hls/)
+<!-- repo-links:end -->"""
+
+
+def cmd_readme():
+    """把 Gitee 上那份 README 的仓库地址块换成「源码在 GitHub」。"""
+    own = get_owner()
+    if not os.path.exists("README.md"):
+        warn("工作区没有 README.md，跳过")
+        return
+
+    with open("README.md", encoding="utf-8") as f:
+        src = f.read()
+    if not BLOCK_RE.search(src):
+        warn("README.md 里找不到 repo-links 标记，跳过")
+        return
+
+    want = BLOCK_RE.sub(lambda _: GITEE_BLOCK, src, count=1)
+    path = "/repos/%s/%s/contents/README.md" % (own, REPO)
+
+    st, d = gitee("GET", path)
+    if st != 200 or not isinstance(d, dict):
+        warn("读 Gitee 上的 README 失败（HTTP %s），跳过" % st)
+        return
+
+    sha = d.get("sha")
+    cur = ""
+    if d.get("content"):
+        try:
+            cur = base64.b64decode(d["content"]).decode("utf-8", "replace")
+        except Exception:
+            cur = ""
+
+    if cur.strip() == want.strip():
+        info("Gitee 版 README 已是目标状态，跳过")
+        return
+
+    payload = {
+        "content": base64.b64encode(want.encode("utf-8")).decode(),
+        "message": "docs: 首页说明指向 GitHub 主仓库",
+        "branch": "main",
+    }
+    if sha:
+        payload["sha"] = sha
+
+    st2, d2 = gitee("PUT", path, payload)
+    if st2 in (200, 201):
+        info("已更新 Gitee 版 README，指向 GitHub 主仓库")
+    else:
+        warn("更新 Gitee 版 README 失败（HTTP %s）：%s" % (st2, str(d2)[:200]))
+
+
 def cmd_release():
     own = get_owner()
 
@@ -225,9 +287,14 @@ def main():
         die("缺少 GITHUB_REPOSITORY")
 
     cmd = sys.argv[1] if len(sys.argv) > 1 else ""
-    table = {"ensure": cmd_ensure, "meta": cmd_meta, "release": cmd_release}
+    table = {
+        "ensure": cmd_ensure,
+        "readme": cmd_readme,
+        "meta": cmd_meta,
+        "release": cmd_release,
+    }
     if cmd not in table:
-        die("用法：sync_gitee.py [ensure|meta|release]")
+        die("用法：sync_gitee.py [ensure|readme|meta|release]")
     table[cmd]()
 
 

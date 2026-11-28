@@ -83,6 +83,14 @@ jobs:
 
           echo "推送完成"
 
+      - name: 改写 Gitee 版 README 的仓库地址
+        if: steps.cfg.outputs.ready == 'true'
+        env:
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 .github/scripts/sync_gitee.py readme
+
       - name: 同步简介、主页与默认分支
         if: steps.cfg.outputs.ready == 'true'
         env:
@@ -108,3 +116,4 @@ jobs:
           echo "- 简介 / 主页 / 默认分支：取自 GitHub 仓库设置" >> "$GITHUB_STEP_SUMMARY"
           echo "- Release：已发布版本逐条搬运" >> "$GITHUB_STEP_SUMMARY"
           echo "- 开源协议：LICENSE 随源码同步；仓库协议标签在 Gitee 建库时已尝试设为 MIT" >> "$GITHUB_STEP_SUMMARY"
+          echo "- README：Gitee 那份的地址块已改写为指回 GitHub 主仓库" >> "$GITHUB_STEP_SUMMARY"

@@ -1,5 +1,10 @@
 # rickroll-turnstile-hls
 
+<!-- repo-links:start -->
+> **主仓库**：[github.com/lizhuoxuan159/rickroll-turnstile-hls](https://github.com/lizhuoxuan159/rickroll-turnstile-hls)
+> · **Gitee 镜像**：[gitee.com/lizhuoxuan159/rickroll-turnstile-hls](https://gitee.com/lizhuoxuan159/rickroll-turnstile-hls)
+<!-- repo-links:end -->
+
 一个「先过人机验证、才能看整蛊视频」的 Cloudflare Pages 应用，附带访问统计看板、分享追踪和邮件提醒。
 
 视频不落地、不直链：整片被切成 5 秒一段的 HLS 分片，每个分片请求都要校验签名 Cookie，所以既抓不到完整文件，也没法把链接转给朋友直接播。
@@ -180,6 +185,11 @@ otpauth://totp/Rickroll:view?secret=<你的SECRET>&issuer=Rickroll&algorithm=SHA
 | 默认分支 | 跟随 GitHub 的 `default_branch` |
 | Release | 已发布的逐条搬运，标题、正文、预发布标记都在；已存在的按 tag 跳过 |
 | 开源协议 | `LICENSE` 随源码同步；建库时另外尝试把协议标签设为 MIT |
+| README 首行 | Gitee 那份会被改写成「本仓库是 Gitee 镜像，源码在 GitHub」，其余正文完全一致 |
+
+**两份 README 为什么不一样**：本文件标题下方有一块被 `<!-- repo-links:start -->` 圈住的地址区。
+推送完成后，脚本会用 Gitee 的 contents API 把这一块替换成指回 GitHub 的文案——Gitee 上有人来，得先让他看到源码在哪。
+标记块之外的正文两边保持完全一致，改动只需在 GitHub 侧做一次。
 
 **两个已知限制**：
 
