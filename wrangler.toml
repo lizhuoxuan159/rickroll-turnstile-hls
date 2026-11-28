@@ -1,0 +1,44 @@
+name = "turnstile-mp4-protected"
+pages_build_output_dir = "public"
+compatibility_date = "2025-01-01"
+
+[vars]
+# ---------------------------------------------------------------------------
+# 以下三项全部是密钥，仓库里只放占位符，真实值用下面两种方式注入：
+#
+#   本地开发：复制 .dev.vars.example 为 .dev.vars，填真实值
+#   线上部署：Cloudflare Pages → Settings → Variables and Secrets，类型选 Secret
+#
+# 生成方法：
+#   SIGNING_KEY / SESSION_SECRET
+#     openssl rand -hex 32
+#   TOTP_SECRET（Base32，验证器 App 要能手动输入）
+#     python3 -c "import base64,os;print(base64.b32encode(os.urandom(20)).decode())"
+#
+# 注意：TOTP_SECRET 一旦泄露，任何人都能算出 6 位动态码进入 /view 看板；
+#       SIGNING_KEY 一旦泄露，任何人可以自签通行证直接拉取视频分片。
+# ---------------------------------------------------------------------------
+
+# 通行证 Cookie 的 HMAC 密钥（服务端专用，不会下发到浏览器）
+SIGNING_KEY = "REPLACE_WITH_64_HEX_CHARS"
+
+# /view 会话签名密钥，更换后所有已登录会话立刻失效
+SESSION_SECRET = "REPLACE_WITH_64_HEX_CHARS"
+
+# /view 的 TOTP 密钥（Base32）
+TOTP_SECRET = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
+
+# 分享邮件的发件人。必须落在 Resend 后台已验证的域名下，否则接口直接 403。
+# RESEND_API_KEY 同样是密钥，不写在这里，走 Secret 注入。
+MAIL_FROM = "Rickroll <share@example.com>"
+
+# 有人打开分享链接时的默认提醒收件人。
+# 留空则不提醒；/share 表单里也可以逐条单独指定，表单值优先。
+NOTIFY_EMAIL = ""
+
+# 播放统计数据库。先用 `npx wrangler d1 create rickroll-stats` 建库，
+# 命令会输出 database_id，填到这里。
+[[d1_databases]]
+binding = "DB"
+database_name = "rickroll-stats"
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"

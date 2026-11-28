@@ -1,0 +1,502 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+<title>安全验证</title>
+<!-- 引入官方 Turnstile 脚本，开启显式渲染 -->
+<script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script>
+<style>
+  html, body { 
+    margin: 0; 
+    height: 100%; 
+    background: #0b0f14; 
+    overflow: hidden; 
+    font-family: system-ui, -apple-system, "PingFang SC", sans-serif; 
+    display: flex; 
+    align-items: center; 
+    justify-content: center; 
+    color: #e6edf3; 
+  }
+  
+  #ui { 
+    text-align: center; 
+    padding: 24px; 
+    transition: opacity 0.3s; 
+    z-index: 2;
+  }
+  
+  h1 { font-size: 20px; font-weight: 600; margin: 0 0 8px; }
+  p { font-size: 14px; color: #8b949e; margin: 0 0 24px; }
+  
+  /* Turnstile 容器 */
+  #turnstile-container {
+    display: flex;
+    justify-content: center;
+    margin-bottom: 24px;
+  }
+
+  /* 按钮的基础样式（未验证时的灰色状态） */
+  #submit-btn {
+    padding: 14px 44px;
+    font-size: 16px;
+    font-weight: 600;
+    border: 0;
+    border-radius: 8px;
+    cursor: not-allowed;
+    transition: all 0.3s ease;
+    font-family: inherit;
+    
+    /* 灰色状态 */
+    background: #21262d;
+    color: #8b949e;
+  }
+  
+  /* 验证通过后的绿色激活状态 */
+  #submit-btn.active {
+    background: #238636;
+    color: #ffffff;
+    cursor: pointer;
+    box-shadow: 0 4px 15px rgba(35, 134, 54, 0.4);
+  }
+  
+  #submit-btn.active:active {
+    transform: scale(0.97);
+  }
+
+  #submit-btn.loading {
+    background: #1f6feb;
+    color: #ffffff;
+    cursor: wait;
+  }
+
+  /* 视频播放器 */
+  #v { 
+    position: fixed; 
+    inset: 0; 
+    width: 100%; 
+    height: 100%; 
+    object-fit: cover; 
+    background: #000; 
+    display: none; 
+    z-index: 1; 
+  }
+</style>
+</head>
+<body>
+
+<!-- 注意：去掉了 src 属性，防止直接通过源码看到地址。播放源由 JS 动态注入 -->
+<video id="v" playsinline loop preload="auto"></video>
+
+<div id="ui">
+  <h1>请完成安全验证以继续</h1>
+  <p>此步骤用于确认您是真人</p>
+  
+  <!-- Turnstile 容器，改为显式渲染 -->
+  <div id="turnstile-container"></div>
+       
+  <!-- 确认按钮，初始为禁用状态 -->
+  <button id="submit-btn" disabled>我已完成人机验证</button>
+</div>
+
+<!-- 本地托管的 hls.js（Safari / iOS 走原生 HLS，不需要它）
+     data-cfasync="false"：跳过 Cloudflare Rocket Loader，
+     否则脚本会被改写 type 后延迟执行，播放器初始化会晚于点击 -->
+<script src="/vendor/hls.light.min.js" data-cfasync="false"></script>
+<script data-cfasync="false">
+  var v = document.getElementById('v');
+  var ui = document.getElementById('ui');
+  var btn = document.getElementById('submit-btn');
+  var turnstileToken = null;
+  var widgetId = null;
+
+  var hlsPlayer = null;
+  var renewTimer = null;
+  var renewRetried = 0;
+  var started = false;
+
+  // 视频加载失败时把真实原因暴露出来，避免只看到 "load failed"
+  v.addEventListener('error', function () {
+    if (!started) return;
+    var e = v.error;
+    var msg = e ? ('code ' + e.code + (e.message ? '：' + e.message : '')) : '未知错误';
+    console.error('视频加载失败', e);
+    showError('视频加载失败（' + msg + '）');
+  });
+
+  // 你的 Site Key
+  var SITE_KEY = "0x4AAAAAAF3hrCGqfG0VqLMu";
+
+  // 初始化 Turnstile
+  window.onloadTurnstileCallback = function () {
+    widgetId = turnstile.render('#turnstile-container', {
+      sitekey: SITE_KEY,
+      theme: 'dark',
+      callback: function (token) {
+        // 验证通过：解锁按钮，变绿色
+        turnstileToken = token;
+        btn.disabled = false;
+        btn.classList.add('active');
+        btn.textContent = "我已完成人机验证";
+      },
+      'expired-callback': function() {
+        // 验证过期：重新锁定
+        turnstileToken = null;
+        btn.disabled = true;
+        btn.classList.remove('active');
+        btn.classList.remove('loading');
+        btn.textContent = "验证已过期，请重新验证";
+      }
+    });
+  };
+
+  // 动态加载完 Turnstile 脚本后执行
+  window.addEventListener('load', function () {
+    var check = setInterval(function () {
+      if (typeof turnstile !== "undefined") {
+        clearInterval(check);
+        window.onloadTurnstileCallback();
+      }
+    }, 100);
+  });
+
+  // 进入全屏。浏览器要求必须由用户手势触发，所以只能在点击的第一时间同步调用；
+  // 一旦进入 await（fetch 需要几百毫秒到几秒），手势上下文就失效了。
+  function enterFullscreen() {
+    var el = document.documentElement;
+    if (document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement) return;
+    var fn = el.requestFullscreen || el.webkitRequestFullscreen || el.msRequestFullscreen;
+    if (!fn) return;
+    try {
+      var p = fn.call(el, { navigationUI: 'hide' });
+      if (p && typeof p.catch === 'function') p.catch(function () { /* 被拒，交给 playing 兜底 */ });
+    } catch (e) { /* 某些浏览器同步抛错 */ }
+  }
+
+  // ---------- 全屏守卫：把 ESC / F11 压到最低影响 ----------
+  // 前提：ESC 退出全屏、F11 切换全屏是浏览器自身快捷键，网页 preventDefault() 拦不住。
+  // 所以三层叠加：
+  //   ① 全屏后调用 Keyboard Lock（Chrome / Edge 130+），按键交给页面，F11 不再切浏览器全屏；
+  //   ② keydown 捕获阶段吞掉事件，页面内其它 ESC / F11 逻辑收不到；
+  //   ③ 真掉出全屏就立刻抢回；抢不回来（缺用户手势）弹提示，按任意键或点击立即恢复。
+  var fsWanted = false;
+  var fsExitTimes = [];
+  var fsHintEl = null;
+  var fsRetryTimer = null;
+
+  function fsEl() {
+    return document.fullscreenElement || document.webkitFullscreenElement ||
+           document.msFullscreenElement || null;
+  }
+
+  function lockKeyboard() {
+    try {
+      if (navigator.keyboard && typeof navigator.keyboard.lock === 'function') {
+        var p = navigator.keyboard.lock();
+        if (p && typeof p.catch === 'function') p.catch(function () {});
+      }
+    } catch (e) { /* 不支持就只靠后面的兜底 */ }
+  }
+
+  function requestFsBack() {
+    if (!fsWanted || fsEl()) return;
+    var el = document.documentElement;
+    var fn = el.requestFullscreen || el.webkitRequestFullscreen || el.msRequestFullscreen;
+    if (!fn) return;
+    try {
+      var p = fn.call(el, { navigationUI: 'hide' });
+      if (p && typeof p.catch === 'function') p.catch(function () { showFsHint(); });
+    } catch (e) { showFsHint(); }
+  }
+
+  function showFsHint() {
+    if (!started) return;
+    if (!fsHintEl) {
+      fsHintEl = document.createElement('div');
+      fsHintEl.style.cssText = 'position:fixed;inset:0;z-index:9;display:flex;align-items:center;' +
+        'justify-content:center;background:rgba(0,0,0,.72);color:#e6edf3;font-size:18px;' +
+        'font-family:system-ui,-apple-system,sans-serif;cursor:pointer;text-align:center;padding:24px';
+      fsHintEl.textContent = '已退出全屏 · 点击或按任意键继续';
+      fsHintEl.addEventListener('click', function () {
+        hideFsHint();
+        requestFsBack();
+      });
+      document.body.appendChild(fsHintEl);
+    }
+    fsHintEl.style.display = 'flex';
+  }
+
+  function hideFsHint() {
+    if (fsHintEl) fsHintEl.style.display = 'none';
+  }
+
+  // 吞键：捕获阶段拦下，页面内任何 ESC / F11 处理都收不到
+  var escPresses = [];
+  var keysReleased = false;
+
+  function releaseAll() {
+    keysReleased = true;
+    fsWanted = false;
+    try {
+      if (navigator.keyboard && typeof navigator.keyboard.unlock === 'function') {
+        navigator.keyboard.unlock();
+      }
+    } catch (e) {}
+    hideFsHint();
+  }
+
+  function swallowKey(e) {
+    if (!started || keysReleased) return;
+    var k = e.key, c = e.keyCode;
+    var blocked = (k === 'Escape' || k === 'Esc' || c === 27 || k === 'F11' || c === 122);
+    if (!blocked) {
+      // 提示层挂着时，按任意键也算用户手势，直接回到全屏
+      if (fsHintEl && fsHintEl.style.display !== 'none') {
+        hideFsHint();
+        requestFsBack();
+      }
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+
+    // 紧急出口：5 秒内连按 5 次 ESC 就彻底放手（解锁键盘 + 停止抢全屏），
+    // 避免键盘锁叠加强制全屏把人锁死在页面里
+    if (k === 'Escape' || k === 'Esc' || c === 27) {
+      var now = Date.now();
+      escPresses = escPresses.filter(function (t) { return now - t < 5000; });
+      escPresses.push(now);
+      if (escPresses.length >= 5) { releaseAll(); return; }
+    }
+
+    if (!fsEl() && fsWanted) {
+      hideFsHint();
+      requestFsBack();
+    }
+  }
+  window.addEventListener('keydown', swallowKey, true);
+  window.addEventListener('keyup', swallowKey, true);
+
+  document.addEventListener('fullscreenchange', function () {
+    if (fsEl()) {
+      hideFsHint();
+      lockKeyboard();          // ESC 会解掉键盘锁，每次进全屏都要重新锁
+      return;
+    }
+    if (!fsWanted) return;
+
+    // 掉出全屏了。10 秒内连续 5 次以上就放手，别把人彻底锁死
+    var now = Date.now();
+    fsExitTimes = fsExitTimes.filter(function (t) { return now - t < 10000; });
+    fsExitTimes.push(now);
+    if (fsExitTimes.length > 5) { showFsHint(); return; }
+    requestFsBack();
+  });
+
+  // F11 走的是浏览器全屏，不触发 fullscreenchange，只能靠尺寸变化兜底
+  window.addEventListener('resize', function () {
+    if (!started || !fsWanted || fsEl()) return;
+    clearTimeout(fsRetryTimer);
+    fsRetryTimer = setTimeout(requestFsBack, 200);
+  });
+
+  // 兜底：iOS Safari 不支持页面级全屏，只能用 video 自己的原生全屏。
+  // 放在 playing 里是因为 iOS 需要视频已经有画面才允许，且只尝试一次——
+  // 用户按 ESC 退出后不应再被拽回全屏。
+  // ---------- 观看统计 ----------
+  // 开始播放上报一次 play；之后每 10 秒一次心跳，看板据此算「正在观看」。
+  // 心跳只在页面可见、且视频确实在播的时候发，暂停/切后台自动停，
+  // 停发 30 秒后就会从「正在观看」里掉出去。
+  var beatTimer = null;
+
+  function sendHit(query) {
+    try {
+      fetch('/api/hit' + (query || ''), {
+        method: 'POST',
+        credentials: 'same-origin',
+        keepalive: true
+      }).catch(function () { /* 统计不影响播放 */ });
+    } catch (e) { /* 统计不影响播放 */ }
+  }
+
+  function startBeat() {
+    if (beatTimer) return;
+    function ping() {
+      if (document.hidden || v.paused || v.ended) return;
+      sendHit('?k=beat');
+    }
+    ping();
+    beatTimer = setInterval(ping, 10000);
+  }
+
+  v.addEventListener('playing', function () {
+    sendHit('');
+    startBeat();
+  }, { once: true });
+
+  v.addEventListener('playing', function () {
+    if (document.fullscreenElement || document.webkitFullscreenElement) return;
+    try {
+      if (typeof v.webkitEnterFullscreen === 'function') v.webkitEnterFullscreen();
+      else if (v.requestFullscreen) v.requestFullscreen().catch(function () {});
+    } catch (e) { /* 被策略拒绝就保持窗口模式 */ }
+  }, { once: true });
+
+  // ---------- 通行证滑动续期 ----------
+  // 分片播放全程约 212 秒，Cookie 只有 220 秒。
+  // 播放中每 120 秒续一次，避免暂停或循环播放第二遍时分片请求被 403 掐断。
+  function renewPass(cb) {
+    fetch('/api/renew', { method: 'POST', credentials: 'same-origin' })
+      .then(function (r) { return r.json().catch(function () { return {}; }); })
+      .then(function (d) { if (cb) cb(!!(d && d.ok)); })
+      .catch(function () { if (cb) cb(false); });
+  }
+
+  function startRenewTimer() {
+    if (renewTimer) return;
+    renewTimer = setInterval(function () {
+      if (document.visibilityState !== 'visible') return;
+      renewPass();
+    }, 120000);
+  }
+
+  // ---------- 播放核心 ----------
+  function tryPlay() {
+    v.style.display = 'block';
+    v.muted = false;
+    v.volume = 1;
+    var p = v.play();
+    if (p && typeof p.catch === 'function') {
+      p.catch(function (err) {
+        // 浏览器策略：带声音播放被拦截则静音播放
+        console.warn("带声音播放被拦截，尝试静音播放", err);
+        v.muted = true;
+        v.play().catch(function (e) { console.error("彻底无法播放", e); });
+      });
+    }
+  }
+
+  function attachStream(url) {
+    started = true;
+    fsWanted = true;
+
+    // 优先用 hls.js（Chrome / Edge / Firefox / Android）：MSE 可控缓冲，能精确做“播一段取一段”
+    if (window.Hls && Hls.isSupported()) {
+      hlsPlayer = new Hls({
+        // 只保持约 1~2 段的前瞻缓冲：播当前段时才去取下一段，不会一口气拖完整个视频
+        maxBufferLength: 12,
+        maxMaxBufferLength: 20,
+        maxBufferSize: 8 * 1024 * 1024,
+        // 播过的分片及时从内存释放，循环播放时不会越堆越多
+        backBufferLength: 6,
+        enableWorker: true,
+        lowLatencyMode: false,
+        manifestLoadingMaxRetry: 4,
+        fragLoadingMaxRetry: 6
+      });
+
+      hlsPlayer.on(Hls.Events.MANIFEST_PARSED, tryPlay);
+      hlsPlayer.on(Hls.Events.ERROR, function (evt, data) {
+        if (!data.fatal) return;
+        var code = data.response && data.response.code;
+
+        // 通行证到期：续期后重建播放链路，最多自愈两次
+        if (code === 403 && renewRetried < 2) {
+          renewRetried++;
+          renewPass(function (ok) {
+            if (!ok) { showError('通行证已过期，请刷新页面重新验证'); return; }
+            try { hlsPlayer.destroy(); } catch (e) {}
+            hlsPlayer = null;
+            try { attachStream(url); } catch (e) { showError(e.message); }
+          });
+          return;
+        }
+
+        showError('播放中断（' + (data.details || '未知') + (code ? ' / HTTP ' + code : '') + '）');
+      });
+
+      hlsPlayer.loadSource(url);
+      hlsPlayer.attachMedia(v);
+      return;
+    }
+
+    // Safari / iOS 原生支持 HLS，直接交给系统播放器
+    if (v.canPlayType('application/vnd.apple.mpegurl')) {
+      v.addEventListener('loadedmetadata', tryPlay, { once: true });
+      v.src = url;
+      v.load();
+      return;
+    }
+
+    throw new Error('当前浏览器不支持 HLS 播放，请更换 Chrome / Edge / Safari');
+  }
+
+  function showError(msg) {
+    console.error(msg);
+    ui.style.display = 'block';
+    ui.style.opacity = '1';
+    btn.disabled = false;
+    btn.classList.remove('loading');
+    btn.classList.add('active');
+    btn.textContent = '重新加载视频';
+    alert(msg);
+  }
+
+  // 用户点击按钮
+  btn.addEventListener('click', async function () {
+    if (!turnstileToken) return;
+
+    // 必须在任何 await 之前调用，否则会丢失用户手势
+    enterFullscreen();
+
+    // 改变按钮状态为加载中
+    btn.classList.remove('active');
+    btn.classList.add('loading');
+    btn.disabled = true;
+    btn.textContent = "正在拉取视频...";
+
+    try {
+      // 1. 请求后端 API 进行校验并获取播放清单地址
+      const resp = await fetch('/api/getmp4', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ turnstileToken: turnstileToken })
+      });
+
+      let data = {};
+      try { data = await resp.json(); } catch (e) { /* 非 JSON 响应 */ }
+
+      if (!resp.ok) {
+        // 把服务端错误码一并显示，便于定位
+        const detail = (data.codes && data.codes.length) ? '（' + data.codes.join(', ') + '）' : '';
+        throw new Error((data.error || '获取视频失败') + detail);
+      }
+
+      // 2. 校验通过：服务端已下发通行证 Cookie，开始按段加载
+      btn.textContent = "加载视频中...";
+      attachStream(data.url);
+      startRenewTimer();
+
+      // 3. 隐藏验证 UI
+      ui.style.opacity = '0';
+      setTimeout(function() { ui.style.display = 'none'; }, 300);
+
+    } catch (error) {
+      // 处理失败情况
+      console.error(error);
+      alert(error.message || "网络异常，请重试");
+      
+      // 重置按钮和 Turnstile，让用户可以重试
+      btn.classList.remove('loading');
+      btn.textContent = "验证失败，请重新验证";
+      turnstileToken = null;
+      turnstile.reset(widgetId);
+    }
+  });
+</script>
+
+</body>
+</html>

@@ -1,0 +1,15 @@
+# 本地环境变量（含真实密钥）
+.dev.vars
+.dev.vars.*
+
+# wrangler 登录凭据与本地 D1 数据
+.wrangler/
+.wrangler
+
+node_modules/
+.DS_Store
+*.log
+
+# 视频与切片：体积大且有版权，用 scripts/build-hls.sh 自行生成
+assets/rickroll.mp4
+public/media/

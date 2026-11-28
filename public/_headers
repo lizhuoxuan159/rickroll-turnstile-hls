@@ -1,0 +1,23 @@
+# HLS 播放清单：不缓存，避免不同会话之间共享
+/media/index.m3u8
+  Content-Type: application/vnd.apple.mpegurl
+  Cache-Control: no-store
+
+# HLS 分片：允许浏览器本地缓存，但禁止边缘节点共享（否则会绕过 Cookie 门禁）
+/media/seg*
+  Content-Type: video/mp2t
+  Cache-Control: private, max-age=1800
+
+# 本地托管的 hls.js 播放器
+/vendor/*
+  Cache-Control: public, max-age=604800
+
+# 验证页本身不缓存
+/
+  Cache-Control: no-store
+
+# 只允许 lizhuoxuan.com 及其子域用 iframe 嵌入本站页面。
+# frame-ancestors 只写这一条指令，不影响页面自身加载资源（脚本/字体/视频）。
+# 注意：X-Frame-Options 不支持域名白名单，这里不设置，避免与 CSP 冲突。
+/*
+  Content-Security-Policy: frame-ancestors 'self' https://lizhuoxuan.com https://*.lizhuoxuan.com
