@@ -1,0 +1,110 @@
+name: 同步到 Gitee
+
+# 触发时机：
+#   1. 推送到 main —— 同步源码、简介
+#   2. 推送 v* 标签 —— 同步标签，随后补上 Release
+#   3. 发布 Release —— 同步 Release 正文
+#   4. 手动运行 —— 全量重新同步一次
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  release:
+    types: [published]
+  workflow_dispatch:
+
+# 同一个仓库的同步串行执行，避免两次 push 撞在一起
+concurrency:
+  group: sync-gitee
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    name: 推送到 Gitee 同名仓库
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: 检查 GITEE_TOKEN 是否已配置
+        id: cfg
+        run: |
+          if [ -z "${{ secrets.GITEE_TOKEN }}" ]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::未配置 GITEE_TOKEN，本次跳过。到 Settings → Secrets and variables → Actions 添加同名 Secret 后重新运行即可。"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: 检出全部历史与标签
+        if: steps.cfg.outputs.ready == 'true'
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 确保 Gitee 仓库存在
+        if: steps.cfg.outputs.ready == 'true'
+        env:
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 .github/scripts/sync_gitee.py ensure
+
+      - name: 推送源码、分支与标签
+        if: steps.cfg.outputs.ready == 'true'
+        env:
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          REPO="${GITHUB_REPOSITORY##*/}"
+
+          # token 走凭据文件，不拼进 URL，免得报错时把令牌打进日志
+          git config --global credential.helper store
+          printf 'https://%s:%s@gitee.com\n' "$GITEE_OWNER" "$GITEE_TOKEN" > ~/.git-credentials
+          chmod 600 ~/.git-credentials
+
+          git remote remove gitee 2>/dev/null || true
+          git remote add gitee "https://gitee.com/${GITEE_OWNER}/${REPO}.git"
+
+          # checkout 只落了工作分支，这里补齐所有分支和标签
+          git fetch --prune origin \
+            '+refs/heads/*:refs/remotes/origin/*' \
+            '+refs/tags/*:refs/tags/*'
+
+          echo "待推送分支："
+          git for-each-ref --format='  %(refname:short)' refs/remotes/origin | grep -v HEAD || true
+
+          git push --force --prune gitee \
+            'refs/remotes/origin/*:refs/heads/*' \
+            'refs/tags/*:refs/tags/*'
+
+          echo "推送完成"
+
+      - name: 同步简介、主页与默认分支
+        if: steps.cfg.outputs.ready == 'true'
+        env:
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 .github/scripts/sync_gitee.py meta
+
+      - name: 同步 Release
+        if: steps.cfg.outputs.ready == 'true'
+        env:
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 .github/scripts/sync_gitee.py release
+
+      - name: 结果汇总
+        if: steps.cfg.outputs.ready == 'true'
+        run: |
+          echo "### 已同步到 https://gitee.com/${GITEE_OWNER}/${GITHUB_REPOSITORY##*/}" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "- 源码：全部分支 + 所有标签" >> "$GITHUB_STEP_SUMMARY"
+          echo "- 简介 / 主页 / 默认分支：取自 GitHub 仓库设置" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Release：已发布版本逐条搬运" >> "$GITHUB_STEP_SUMMARY"
+          echo "- 开源协议：LICENSE 随源码同步；仓库协议标签在 Gitee 建库时已尝试设为 MIT" >> "$GITHUB_STEP_SUMMARY"

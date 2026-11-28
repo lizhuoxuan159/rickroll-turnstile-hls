@@ -157,6 +157,37 @@ python3 -c "import base64,os;print(base64.b32encode(os.urandom(20)).decode())"
 otpauth://totp/Rickroll:view?secret=<你的SECRET>&issuer=Rickroll&algorithm=SHA1&digits=6&period=30
 ```
 
+## 同步到 Gitee（可选）
+
+`.github/workflows/sync-gitee.yml` 会把仓库镜像到 Gitee 的同名仓库，适合国内访问。
+
+**配置一个 Secret 就够**：Gitee → 设置 → 私人令牌 → 生成新令牌，权限勾 **projects**（仓库读写），然后到 GitHub 仓库的 **Settings → Secrets and variables → Actions** 添加：
+
+| Secret | 值 |
+|---|---|
+| `GITEE_TOKEN` | Gitee 私人令牌 |
+
+用户名不用填——脚本会调 `/api/v5/user` 自己查。Gitee 上没有同名仓库时会自动创建。
+
+**什么时候触发**：推送到 `main`、推送 `v*` 标签、发布 Release、手动 `Run workflow`。
+
+**同步哪些东西**：
+
+| 内容 | 说明 |
+|---|---|
+| 源码 | 全部分支 + 所有标签，`--force --prune` 强制对齐 |
+| 简介 / 主页 | 直接读 GitHub 仓库设置，原样搬过去 |
+| 默认分支 | 跟随 GitHub 的 `default_branch` |
+| Release | 已发布的逐条搬运，标题、正文、预发布标记都在；已存在的按 tag 跳过 |
+| 开源协议 | `LICENSE` 随源码同步；建库时另外尝试把协议标签设为 MIT |
+
+**两个已知限制**：
+
+- Gitee 个人版的 Release API 常常直接返回 403，脚本按「尽力而为」处理——创建失败只记黄色警告，不会让任务变红。这时去 Gitee 网页手动发一次即可。
+- 仓库已存在时 `license_template` 不生效，Gitee 的协议标签只能建库那一刻设。要改就去 Gitee 网页的仓库设置里选一次，之后源码同步不影响它。
+
+没配 `GITEE_TOKEN` 时 workflow 会直接跳过并输出一条 notice，不会标红。
+
 ## 数据表
 
 三张表，都在 `rickroll-stats` 这个 D1 库里。

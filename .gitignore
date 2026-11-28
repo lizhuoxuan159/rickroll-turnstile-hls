@@ -13,3 +13,7 @@ node_modules/
 # 视频与切片：体积大且有版权，用 scripts/build-hls.sh 自行生成
 assets/rickroll.mp4
 public/media/
+
+# Python
+__pycache__/
+*.pyc
