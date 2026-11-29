@@ -1,5 +1,5 @@
 # rickroll-turnstile-hls
-
+资助一下：<https://verify.lizhuoxuan.com/about>
 <!-- repo-links:start -->
 > **主仓库**：[github.com/lizhuoxuan159/rickroll-turnstile-hls](https://github.com/lizhuoxuan159/rickroll-turnstile-hls)
 > · **Gitee 镜像**：[gitee.com/lizhuoxuan159/rickroll-turnstile-hls](https://gitee.com/lizhuoxuan159/rickroll-turnstile-hls)
