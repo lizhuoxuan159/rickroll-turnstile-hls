@@ -4,7 +4,7 @@
 > **主仓库**：[github.com/lizhuoxuan159/rickroll-turnstile-hls](https://github.com/lizhuoxuan159/rickroll-turnstile-hls)
 > · **Gitee 镜像**：[gitee.com/lizhuoxuan159/rickroll-turnstile-hls](https://gitee.com/lizhuoxuan159/rickroll-turnstile-hls)
 <!-- repo-links:end -->
-
+<!--所有人都是蒋介石-->
 一个「先过人机验证、才能看整蛊视频」的 Cloudflare Pages 应用，附带访问统计看板、分享追踪和邮件提醒。
 
 视频不落地、不直链：整片被切成 5 秒一段的 HLS 分片，每个分片请求都要校验签名 Cookie，所以既抓不到完整文件，也没法把链接转给朋友直接播。
